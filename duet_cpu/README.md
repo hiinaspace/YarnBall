@@ -60,3 +60,8 @@ Round E (cable swatch, coat branch knit/cables) ran on this build: 1.9-2.2 s/fra
 
 Round E3 (relax before hanging): `YB_RELAX=N` runs the first N frames with gravity off and drag `YB_RELAX_DRAG` (default 30 /s), then
 restores the config's gravity and drag. Off unless set. Rest lengths stay those of the generated yarn (times YB_RESTLEN).
+
+Round E8 (rest-length ramp): `YB_RESTLEN_RAMP=F` moves every segment's rest length linearly, frame by frame, from the scale in
+`YB_RESTLEN_FROM` (float32 per vertex, default 1) to the scale in `YB_RESTLEN` over the first F frames of one run, so the yarn
+tightens without restarts (a restart makes the current shape the rest shape and resets the bends). Mass, stretch stiffness and
+bend stiffness keep the generated lengths, as with a fixed `YB_RESTLEN`. Off unless set.

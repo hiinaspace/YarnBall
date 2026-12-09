@@ -85,6 +85,7 @@ struct BCCHeader {
 static std::vector<bool> gClosed;
 // Round E4: optional target shape (YB_TARGET, float32 xyz per vertex): a spring of YB_TARGET_K (1/s^2, times the vertex mass) pulls every free vertex toward it for the first
 // YB_TARGET_FRAMES frames (full for the first half, then ramped to 0).  Collisions still act, so the yarn keeps its topology and only takes the target's shape where it can.
+static int gRampFrames = 0; static std::vector<float> gL0, gL1;   // Round E8 rest-length ramp
 static std::vector<vec3> gTarget; static float gTargetK = 0;
 static void loadBCC(Sim& s, const char* path, float scale, float segLen, std::vector<int>& curveStart) {
 	FILE* f = fopen(path, "rb");
@@ -764,6 +765,19 @@ int main(int argc, char** argv) {
 		if ((int)k != s.N) { fprintf(stderr, "restlen count %zu != verts %d\n", k, s.N); return 1; }
 		double sum = 0; for (int i = 0; i < s.N; i++) { s.verts[i].lRest *= rl[i]; sum += rl[i]; }
 		printf("restlen scale mean %.4f\n", sum / s.N);
+		// Round E8 ramp: YB_RESTLEN_RAMP=F moves each rest length linearly from YB_RESTLEN_FROM's scale (default 1) to YB_RESTLEN's over the
+		// first F frames of one run, so the yarn tightens gradually without restarts (restarts reset the rest bends). Off unless set.
+		if (getenv("YB_RESTLEN_RAMP")) {
+			gRampFrames = atoi(getenv("YB_RESTLEN_RAMP")); gL0.resize(s.N); gL1.resize(s.N);
+			std::vector<float> r0(s.N, 1.f);
+			if (getenv("YB_RESTLEN_FROM")) {
+				FILE* g = fopen(getenv("YB_RESTLEN_FROM"), "rb"); if (!g) { perror("restlen_from"); return 1; }
+				size_t k0 = fread(r0.data(), 4, s.N, g); fclose(g);
+				if ((int)k0 != s.N) { fprintf(stderr, "restlen_from count %zu != verts %d\n", k0, s.N); return 1; }
+			}
+			for (int i = 0; i < s.N; i++) { float lg = s.verts[i].lRest / rl[i]; gL0[i] = lg * r0[i]; gL1[i] = s.verts[i].lRest; s.verts[i].lRest = gL0[i]; }
+			printf("restlen ramp over %d frames\n", gRampFrames);
+		}
 	}
 	if (getenv("YB_TARGET")) {
 		gTarget.resize(s.N);
@@ -807,6 +821,7 @@ int main(int argc, char** argv) {
 	for (int fr = 1; fr <= frames; fr++) {
 		double t0 = now();
 		if (fr <= relaxFrames) { s.P.gravity = vec3(0); s.P.drag = dragR; } else { s.P.gravity = g0; s.P.drag = drag0; }
+		if (gRampFrames > 0 && fr <= gRampFrames) { float u = fr / (float)gRampFrames; for (int i = 0; i < s.N; i++) s.verts[i].lRest = gL0[i] + u * (gL1[i] - gL0[i]); }
 		if (!gTarget.empty()) { float u = fr <= tgtFrames / 2 ? 1.f : fr <= tgtFrames ? (tgtFrames - fr) / (0.5f * tgtFrames) : 0.f; gTargetK = tgtK * u; }
 		advance(s, 1 / 30.f);
 		double t1 = now();
