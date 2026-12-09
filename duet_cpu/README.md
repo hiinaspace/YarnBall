@@ -65,3 +65,11 @@ Round E8 (rest-length ramp): `YB_RESTLEN_RAMP=F` moves every segment's rest leng
 `YB_RESTLEN_FROM` (float32 per vertex, default 1) to the scale in `YB_RESTLEN` over the first F frames of one run, so the yarn
 tightens without restarts (a restart makes the current shape the rest shape and resets the bends). Mass, stretch stiffness and
 bend stiffness keep the generated lengths, as with a fixed `YB_RESTLEN`. Off unless set.
+
+Round E9 (rest-bend ramp, experimental): `YB_BEND_RAMP=F` moves every segment's rest bend (its rest rotor) toward straight and
+untwisted (the identity rotor) by normalized lerp over F frames, starting after frame `YB_BEND_START` (default 0), and going a
+fraction `YB_BEND_TO` of the way (default 1, fully straight). `YB_BEND_MASK` (float32 per vertex, default 1) scales the weight per
+segment, e.g. 1 on cable columns and 0 elsewhere. Bend stiffness keeps its generated scale. Off unless set. With D5 constants this
+broke the fabric: plain fabric fully straightened came apart from frame ~100, and a 2/2 rope with only its cable columns
+straightened came apart from frame ~100 as well (loops slid through one another). Partial straightening, or straightening only
+after the loops have tightened, are untried.

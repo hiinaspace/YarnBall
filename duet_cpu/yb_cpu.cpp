@@ -86,6 +86,7 @@ static std::vector<bool> gClosed;
 // Round E4: optional target shape (YB_TARGET, float32 xyz per vertex): a spring of YB_TARGET_K (1/s^2, times the vertex mass) pulls every free vertex toward it for the first
 // YB_TARGET_FRAMES frames (full for the first half, then ramped to 0).  Collisions still act, so the yarn keeps its topology and only takes the target's shape where it can.
 static int gRampFrames = 0; static std::vector<float> gL0, gL1;   // Round E8 rest-length ramp
+static int gBendFrames = 0, gBendStart = 0; static float gBendTo = 1; static std::vector<vec4> gQ0; static std::vector<float> gBendMask;   // Round E8 rest-bend ramp toward straight
 static std::vector<vec3> gTarget; static float gTargetK = 0;
 static void loadBCC(Sim& s, const char* path, float scale, float segLen, std::vector<int>& curveStart) {
 	FILE* f = fopen(path, "rb");
@@ -779,6 +780,18 @@ int main(int argc, char** argv) {
 			printf("restlen ramp over %d frames\n", gRampFrames);
 		}
 	}
+	if (getenv("YB_BEND_RAMP")) {   // Round E8: YB_BEND_RAMP=F turns every rest bend (rest Darboux rotor) toward straight and untwisted (identity), linearly over F frames
+		// starting at frame YB_BEND_START (default 0), to the share YB_BEND_TO (default 1 = fully straight, Stitch Meshes' rest rod); YB_BEND_MASK: float32 per vertex, weight 0..1 (default 1).
+		// Bend stiffness is unchanged (the rotor's length). Off unless set.
+		gBendFrames = atoi(getenv("YB_BEND_RAMP")); gBendStart = getenv("YB_BEND_START") ? atoi(getenv("YB_BEND_START")) : 0; gBendTo = getenv("YB_BEND_TO") ? atof(getenv("YB_BEND_TO")) : 1.f;
+		gQ0 = s.qRests; gBendMask.assign(s.N, 1.f);
+		if (getenv("YB_BEND_MASK")) {
+			FILE* g = fopen(getenv("YB_BEND_MASK"), "rb"); if (!g) { perror("bend_mask"); return 1; }
+			size_t k0 = fread(gBendMask.data(), 4, s.N, g); fclose(g);
+			if ((int)k0 != s.N) { fprintf(stderr, "bend_mask count %zu != verts %d\n", k0, s.N); return 1; }
+		}
+		printf("rest-bend ramp toward straight: %.2f over %d frames from frame %d\n", gBendTo, gBendFrames, gBendStart);
+	}
 	if (getenv("YB_TARGET")) {
 		gTarget.resize(s.N);
 		FILE* f = fopen(getenv("YB_TARGET"), "rb"); if (!f) { perror("target"); return 1; }
@@ -821,6 +834,13 @@ int main(int argc, char** argv) {
 	for (int fr = 1; fr <= frames; fr++) {
 		double t0 = now();
 		if (fr <= relaxFrames) { s.P.gravity = vec3(0); s.P.drag = dragR; } else { s.P.gravity = g0; s.P.drag = drag0; }
+		if (gBendFrames > 0 && fr > gBendStart && fr <= gBendStart + gBendFrames) {
+			float u = gBendTo * (fr - gBendStart) / (float)gBendFrames;
+			for (int i = 0; i < s.N; i++) {
+				vec4 q = gQ0[i]; float m = length(q); if (m == 0) continue; q /= m; if (q.w < 0) q = -q;
+				float w = u * gBendMask[i]; s.qRests[i] = m * normalize((1 - w) * q + w * vec4(0, 0, 0, 1));
+			}
+		}
 		if (gRampFrames > 0 && fr <= gRampFrames) { float u = fr / (float)gRampFrames; for (int i = 0; i < s.N; i++) s.verts[i].lRest = gL0[i] + u * (gL1[i] - gL0[i]); }
 		if (!gTarget.empty()) { float u = fr <= tgtFrames / 2 ? 1.f : fr <= tgtFrames ? (tgtFrames - fr) / (0.5f * tgtFrames) : 0.f; gTargetK = tgtK * u; }
 		advance(s, 1 / 30.f);
