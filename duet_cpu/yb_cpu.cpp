@@ -83,6 +83,9 @@ struct BCCHeader {
 };
 
 static std::vector<bool> gClosed;
+// Round E4: optional target shape (YB_TARGET, float32 xyz per vertex): a spring of YB_TARGET_K (1/s^2, times the vertex mass) pulls every free vertex toward it for the first
+// YB_TARGET_FRAMES frames (full for the first half, then ramped to 0).  Collisions still act, so the yarn keeps its topology and only takes the target's shape where it can.
+static std::vector<vec3> gTarget; static float gTargetK = 0;
 static void loadBCC(Sim& s, const char* path, float scale, float segLen, std::vector<int>& curveStart) {
 	FILE* f = fopen(path, "rb");
 	if (!f) { perror(path); exit(1); }
@@ -562,6 +565,11 @@ static void cosseratItr(Sim& s) {
 			f -= stiffness * ((v0.pos - p0) + (d - p0dx) + damping * d);
 			H.diag += stiffness * (1 + damping);
 		}
+		if (gTargetK > 0 && v0.invMass != 0) {
+			float k = gTargetK / v0.invMass;
+			f -= k * ((v0.pos + d) - gTarget[tid]);
+			H.diag += k;
+		}
 		// sphere collider penalty (not in upstream; stand-in for the SDF body)
 		if (P.sphereR > 0 && v0.invMass != 0) {
 			vec3 x = v0.pos + d - P.sphereC;
@@ -757,6 +765,12 @@ int main(int argc, char** argv) {
 		double sum = 0; for (int i = 0; i < s.N; i++) { s.verts[i].lRest *= rl[i]; sum += rl[i]; }
 		printf("restlen scale mean %.4f\n", sum / s.N);
 	}
+	if (getenv("YB_TARGET")) {
+		gTarget.resize(s.N);
+		FILE* f = fopen(getenv("YB_TARGET"), "rb"); if (!f) { perror("target"); return 1; }
+		size_t k = fread(gTarget.data(), sizeof(vec3), s.N, f); fclose(f);
+		if ((int)k != s.N) { fprintf(stderr, "target count %zu != verts %d\n", k, s.N); return 1; }
+	}
 	if (getenv("YB_PINS")) {   // float32 [x y z r]*: pin every vertex within r of the point (YarnBall fixVertex)
 		FILE* f = fopen(getenv("YB_PINS"), "rb"); float q[4];
 		while (fread(q, 4, 4, f) == 4) for (auto& v : s.verts) if (length2(v.pos - vec3(q[0], q[1], q[2])) < q[3] * q[3]) v.invMass = 0;
@@ -787,10 +801,13 @@ int main(int argc, char** argv) {
 	// rest lengths and contacts before the swatch is hung (Stitch Meshes relaxes its generated yarn without gravity, heavily damped).  Off unless set.
 	const int relaxFrames = getenv("YB_RELAX") ? atoi(getenv("YB_RELAX")) : 0;
 	const vec3 g0 = s.P.gravity; const float drag0 = s.P.drag, dragR = getenv("YB_RELAX_DRAG") ? atof(getenv("YB_RELAX_DRAG")) : 30.f;
+	const float tgtK = getenv("YB_TARGET_K") ? atof(getenv("YB_TARGET_K")) : 300.f; const int tgtFrames = getenv("YB_TARGET_FRAMES") ? atoi(getenv("YB_TARGET_FRAMES")) : relaxFrames;
+	if (!gTarget.empty()) printf("target: pull %.0f /s^2 for %d frames (ramped down over the second half)\n", tgtK, tgtFrames);
 	if (relaxFrames > 0) printf("relax: %d frames without gravity, drag %.1f /s, then gravity and drag %.2f /s\n", relaxFrames, dragR, drag0);
 	for (int fr = 1; fr <= frames; fr++) {
 		double t0 = now();
 		if (fr <= relaxFrames) { s.P.gravity = vec3(0); s.P.drag = dragR; } else { s.P.gravity = g0; s.P.drag = drag0; }
+		if (!gTarget.empty()) { float u = fr <= tgtFrames / 2 ? 1.f : fr <= tgtFrames ? (tgtFrames - fr) / (0.5f * tgtFrames) : 0.f; gTargetK = tgtK * u; }
 		advance(s, 1 / 30.f);
 		double t1 = now();
 		double ke = 0, vmax = 0;
