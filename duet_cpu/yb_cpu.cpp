@@ -783,8 +783,14 @@ int main(int argc, char** argv) {
 		writeFrame(s, (std::string(out) + "_f0000.bin").c_str());
 	}
 	double tStart = now();
+	// Optional relax phase (Round E3): for the first YB_RELAX frames gravity is off and drag is YB_RELAX_DRAG (default 30 /s), so the yarn settles to its
+	// rest lengths and contacts before the swatch is hung (Stitch Meshes relaxes its generated yarn without gravity, heavily damped).  Off unless set.
+	const int relaxFrames = getenv("YB_RELAX") ? atoi(getenv("YB_RELAX")) : 0;
+	const vec3 g0 = s.P.gravity; const float drag0 = s.P.drag, dragR = getenv("YB_RELAX_DRAG") ? atof(getenv("YB_RELAX_DRAG")) : 30.f;
+	if (relaxFrames > 0) printf("relax: %d frames without gravity, drag %.1f /s, then gravity and drag %.2f /s\n", relaxFrames, dragR, drag0);
 	for (int fr = 1; fr <= frames; fr++) {
 		double t0 = now();
+		if (fr <= relaxFrames) { s.P.gravity = vec3(0); s.P.drag = dragR; } else { s.P.gravity = g0; s.P.drag = drag0; }
 		advance(s, 1 / 30.f);
 		double t1 = now();
 		double ke = 0, vmax = 0;

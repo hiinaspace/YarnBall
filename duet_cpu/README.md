@@ -57,3 +57,6 @@ These files sit in duet_cpu/ on branch duet/cpu-port. KittenEngine is the fork's
   K=../KittenEngine; g++ -O3 -march=native -ffast-math -fopenmp -std=c++17 -I. -Iglm -I$K -I$K/KittenEngine/includes/modules yb_cpu.cpp -o yb_cpu3
 The Python drivers expect the coat repo's tools/knit (they name it as /home/claude/agentic-avatar-clothing/tools/knit; a symlink to your checkout works).
 Round E (cable swatch, coat branch knit/cables) ran on this build: 1.9-2.2 s/frame for the 48-stitch, 40-round swatch on 4 cores.
+
+Round E3 (relax before hanging): `YB_RELAX=N` runs the first N frames with gravity off and drag `YB_RELAX_DRAG` (default 30 /s), then
+restores the config's gravity and drag. Off unless set. Rest lengths stay those of the generated yarn (times YB_RESTLEN).
